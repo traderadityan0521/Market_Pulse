@@ -15,10 +15,9 @@ COPY app.py ./
 COPY backend ./backend
 COPY static ./static
 
-# data/ (SQLite cache, logs) is a volume so it survives container upgrades
+# data/ (SQLite cache, logs). To persist it on Railway, attach a Railway Volume mounted at /app/data.
 RUN useradd --create-home --uid 10001 equistar && mkdir -p /app/data && chown -R equistar /app
 USER equistar
-VOLUME ["/app/data"]
 EXPOSE 8000
 
 HEALTHCHECK --interval=30s --timeout=10s --start-period=60s --retries=3 \
