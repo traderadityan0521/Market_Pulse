@@ -1,0 +1,8 @@
+.env
+data/
+__pycache__/
+*.pyc
+.venv/
+catalog.json
+ff.json
+.demo_clean.html

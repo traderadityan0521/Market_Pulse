@@ -1,0 +1,10 @@
+# Exact versions verified together (Python 3.14). Pinning keeps every
+# deployment identical; upgrade deliberately and re-verify.
+fastapi==0.165.0
+uvicorn==0.52.1
+databento==0.88.0
+pandas==3.1.0
+numpy==2.5.0
+python-dotenv==1.2.2
+tzdata==2026.2
+openpyxl==3.1.5        # reads the SSGA holdings files (sector weights, basket)

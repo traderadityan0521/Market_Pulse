@@ -1,0 +1,21 @@
+# docker compose -f deploy/docker-compose.yml up -d
+# Restarts on crash and after a host reboot (restart: unless-stopped). The
+# image's HEALTHCHECK marks a hung process unhealthy; plain Docker does not
+# restart on that alone, so pair it with your orchestrator / an autoheal
+# container if you need restart-on-unhealthy. Secrets stay in ../.env.
+services:
+  equistar:
+    build: ..
+    image: equistar:latest
+    env_file: ../.env
+    environment:
+      HOST: 0.0.0.0
+    ports:
+      - "8000:8000"
+    volumes:
+      - ../data:/app/data
+    restart: unless-stopped
+    stop_grace_period: 15s
+    logging:
+      driver: json-file
+      options: { max-size: "10m", max-file: "5" }

@@ -1,0 +1,24 @@
+<!doctype html>
+<html lang="en">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Equistar · Sentiment Tracker</title>
+<link rel="icon" type="image/png" href="/static/favicon.png">
+<link rel="stylesheet" href="/static/styles.css">
+<header>
+  <div class="brand">
+    <img class="logo" src="/static/logo-mark.png" alt="Equistar logo" width="48" height="48">
+    <div><b>Equistar</b><small>Sentiment Tracker</small></div>
+  </div>
+  <div class="status" aria-live="polite">
+    <span id="feed-state" class="pill"><i></i><span id="feed-label">CONNECTING</span></span>
+    <span id="lag" class="lag"></span>
+    <span id="clock" class="clock">—</span>
+  </div>
+</header>
+<main id="dashboard">
+  <p class="muted">Loading market data…</p>
+</main>
+<footer>Equities: Databento <b>EQUS.MINI</b> live 1-second bars · prior session: official <b>EQUS.SUMMARY</b> · VIX: Cboe methodology on SPX options (<b>OPRA</b>) · SPX: implied from nearest-expiry SPX options · Market internals (TICK, ADD, up-volume): computed from every NYSE- and Nasdaq-listed issue (EQUS.MINI, listings: Nasdaq Trader) · Sentiment: weighted breadth, price, volume/TICK, sectors, VIX · Sector weights: SSGA SPY holdings· Rates: U.S. Treasury · Calendar: ForexFactory · All times Eastern <span id="usage"></span></footer>
+<script src="/static/app.js"></script>
+</html>
