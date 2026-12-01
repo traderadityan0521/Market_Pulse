@@ -216,7 +216,7 @@ function buildShell() {
             <small id="add-sub">—</small></div>
           <div><small>Up / down volume share</small>
             <div class="val vol-pair" id="vol-val">—</div>
-            <div class="mini"><canvas id="vol-line" role="img" aria-label="Up and down volume share per 5 minutes"></canvas></div>
+            <div class="mini"><canvas id="vol-line" role="img" aria-label="Net volume share (up minus down) per 5 minutes"></canvas></div>
             <small id="vol-sub">—</small></div>
           <div><small>TICK</small>
             <div class="val" id="tick-val">—</div>
@@ -946,8 +946,8 @@ function drawCrosshair() {
 const EXCHANGE = { nyse: { label: 'NYSE', col: 1 }, nasdaq: { label: 'Nasdaq', col: 4 } };
 const INTERNAL_LINES = {
   add: { offset: 0, base: 0, fmt: (v) => sInt(v) },
-  // balance chart: columns grow up from 50/50 when buyers lead, down when sellers lead
-  vol: { offset: 1, base: 50, balance: true, fmt: (v) => `${v.toFixed(1)}%` },
+  // net volume share = up % − down % (pts): above 0 buyers hold more volume, below 0 sellers
+  vol: { offset: 1, base: 0, net: true, fmt: (v) => `${signed(v, 1)} pts` },
   tick: { offset: 2, base: 0, fmt: (v) => sInt(v) },
 };
 
@@ -979,7 +979,7 @@ function drawLine(name, points, session, hoverIdx = null) {
   state.internalsGeo[name] = null;
   if (!g) return;
   const { c, w, h } = g;
-  const m = { l: 2, r: spec.balance ? 46 : 38, t: 8, b: 18 };
+  const m = { l: 2, r: 38, t: 8, b: 18 };
   const plotH = h - m.t - m.b, innerW = w - m.l - m.r;
   // time axis: the whole session, so columns keep their width and position all day
   const t0 = session?.start_ts ?? points[0]?.[0];
@@ -994,34 +994,19 @@ function drawLine(name, points, session, hoverIdx = null) {
   const x = (t) => m.l + ((t - t0) / (t1 - t0)) * innerW;
   // value axis: nice round steps that always include the reference level
   let lo, hi, stepV;
-  if (spec.balance) {
-    // symmetric around 50/50, zoomed to the day's range (at least ±10 pts) so a
-    // few points of swing in the session share are clearly visible
-    const dev = Math.max(...points.map((p) => Math.abs(p[1] - 50)), 0);
-    const span = Math.max(10, Math.ceil((dev * 1.15) / 10) * 10);   // whole-number, symmetric labels
-    lo = 50 - span; hi = 50 + span; stepV = span / 2;
-  } else {
-    const values = points.map((p) => p[1]).concat(spec.base);
-    lo = Math.min(...values); hi = Math.max(...values);
-    const pad = Math.max(hi - lo, 1) * 0.08; lo -= pad; hi += pad;
-    stepV = niceStep(hi - lo, 4);
-    lo = Math.floor(lo / stepV) * stepV; hi = Math.ceil(hi / stepV) * stepV;
-  }
+  const values = points.map((p) => p[1]).concat(spec.base);
+  lo = Math.min(...values); hi = Math.max(...values);
+  const pad = Math.max(hi - lo, 1) * 0.08; lo -= pad; hi += pad;
+  stepV = niceStep(hi - lo, 4);
+  lo = Math.floor(lo / stepV) * stepV; hi = Math.ceil(hi / stepV) * stepV;
   const y = (v) => m.t + ((hi - v) / (hi - lo)) * plotH;
   c.font = '10px ui-monospace, Consolas, monospace'; c.textBaseline = 'middle';
   for (let v = lo; v <= hi + stepV / 2; v += stepV) {
     const yy = Math.round(y(v)) + 0.5;
     c.strokeStyle = COLORS.grid; c.lineWidth = 1;
     c.beginPath(); c.moveTo(m.l, yy); c.lineTo(w - m.r, yy); c.stroke();
-    let label = sInt(v);
-    if (spec.balance) {                              // trader terms: who holds the volume
-      const r = Math.round(v);
-      label = r === 50 ? '50/50' : r > 50 ? `${r}% up` : `${100 - r}% dn`;
-      c.fillStyle = r === 50 ? COLORS.text : r > 50 ? COLORS.upTxt : COLORS.downTxt;
-    } else {
-      c.fillStyle = COLORS.axis;
-    }
-    c.fillText(label, w - m.r + 5, yy);
+    c.fillStyle = COLORS.axis;
+    c.fillText(sInt(v), w - m.r + 5, yy);
   }
   // hourly time labels
   c.textBaseline = 'alphabetic'; c.textAlign = 'center';
@@ -1081,15 +1066,18 @@ function lineTip(name, e) {
     drawLine(name, geo.points, geo.session, idx);
   }
   const spec = INTERNAL_LINES[name];
-  const cls = (v) => (name === 'vol' ? (v >= 50 ? 'pos' : 'neg') : tone(v));
+  const cls = (v) => tone(v);
   const [start, close, high, low] = best;
-  if (spec.balance) {                                // up / down share at the bar's close
-    const lead = close - (100 - close);              // points by which up leads down
+  if (spec.net) {                                    // net share + the up / down split
+    const up = (close + 100) / 2;
     const prev = idx > 0 ? geo.points[idx - 1][1] : null;
-    const move = prev == null ? '' : `<br><small>vs prior bar</small> <span class="${tone(close - prev)}">${signed(close - prev, 1)} pts up-share</span>`;
+    const move = prev == null ? ''
+      : `<br><small>vs prior bar</small> <span class="${tone(close - prev)}">${signed(close - prev, 1)} pts</span>`;
     showTip(`<small>${hm(start)}–${hm(start + INTERNAL_BAR)} ET</small><br>`
-      + `Up <b class="pos">${spec.fmt(close)}</b> · Down <b class="neg">${spec.fmt(100 - close)}</b>`
-      + `<br>${lead >= 0 ? '<span class="pos">Buyers</span>' : '<span class="neg">Sellers</span>'} lead by ${Math.abs(lead).toFixed(1)} pts${move}`,
+      + `Net volume <b class="${tone(close)}">${spec.fmt(close)}</b>`
+      + `<br>Up <span class="pos">${up.toFixed(1)}%</span> · Down <span class="neg">${(100 - up).toFixed(1)}%</span>`
+      + `<br><small>H</small> <span class="${tone(high)}">${signed(high, 1)}</span>`
+      + ` <small>L</small> <span class="${tone(low)}">${signed(low, 1)}</span>${move}`,
     e.clientX, e.clientY);
     return;
   }
@@ -1125,8 +1113,8 @@ function paintInternals(snap) {
     const lead = up >= down ? 'up' : 'down';           // the side in control is boxed
     $('vol-val').innerHTML = `<span class="vshare pos${lead === 'up' ? ' lead' : ''}"><small>UP</small>${up.toFixed(1)}%</span>`
       + `<span class="vshare neg${lead === 'down' ? ' lead' : ''}"><small>DOWN</small>${down.toFixed(1)}%</span>`;
-    const gapPts = Math.abs(up - down);
-    // momentum: change of the up-volume share over the last 30 minutes of the series
+    const net = up - down;                               // what the chart plots
+    // momentum: change of the net share over the last 30 minutes of the series
     const col = ex.col + 1;
     const hist = (i.series || []).filter((r) => Number.isFinite(r[col]));
     let momentum = '';
@@ -1134,14 +1122,14 @@ function paintInternals(snap) {
       const lastTs = hist[hist.length - 1][0];
       const past = [...hist].reverse().find((r) => r[0] <= lastTs - 1800);
       if (past) {
-        const chg = hist[hist.length - 1][col] - past[col];
+        const chg = 2 * (hist[hist.length - 1][col] - past[col]);   // net = 2 × up − 100
         momentum = Math.abs(chg) < 0.05 ? ' · steady over 30 min'
-          : ` · <span class="${tone(chg)}">${signed(chg, 1)}</span> up-share in 30 min`;
+          : ` · <span class="${tone(chg)}">${signed(chg, 1)}</span> in 30 min`;
       }
     }
-    $('vol-sub').innerHTML = (gapPts < 0.05 ? 'Volume evenly split'
-      : `<span class="${lead === 'up' ? 'pos' : 'neg'}">${lead === 'up' ? 'Buyers' : 'Sellers'}</span> lead by ${gapPts.toFixed(1)} pts`)
-      + momentum;
+    $('vol-sub').innerHTML = `Net <span class="${tone(net)}">${signed(net, 1)} pts</span> · `
+      + (Math.abs(net) < 0.05 ? 'even split'
+        : `${net > 0 ? 'buyers' : 'sellers'} in control`) + momentum;
   } else {
     $('vol-val').textContent = '—';
     $('vol-sub').textContent = '—';
@@ -1152,7 +1140,8 @@ function paintInternals(snap) {
   const rows = i.series || [];
   Object.entries(INTERNAL_LINES).forEach(([name, spec]) => {
     const col = ex.col + spec.offset;
-    drawLine(name, fiveMinute(rows.filter((r) => Number.isFinite(r[col])).map((r) => [r[0], r[col]])),
+    const value = spec.net ? (r) => 2 * r[col] - 100 : (r) => r[col];   // net = up % − down %
+    drawLine(name, fiveMinute(rows.filter((r) => Number.isFinite(r[col])).map((r) => [r[0], value(r)])),
       snap.session, state.internalsHover[name]);
   });
 }

@@ -141,7 +141,7 @@ Databento gateway ─► receiver (callback, O(1)) ─► queue ─► worker (b
 | Sentiment (top right) | Overall SPX sentiment score with gauge, 5-minute change, coverage; hover for the component breakdown |
 | Cards | SPX (implied), SPY·ES, QQQ·NQ, IWM·RTY, VIX (computed), TICK NYSE | Nasdaq (session high/low), next U.S. release with countdown |
 | Chart | Candles 1m / 5m / 15m / 1h (aligned to 09:30), volume, VWAP, opening range, prior high / low / close, crosshair |
-| Market internals | NYSE / Nasdaq toggle: net advance–decline, up / down volume share (both values, the leading side boxed; balance chart: 5-minute columns up from 50/50 when buyers lead, down when sellers lead, zoomed to the day's range; 30-minute momentum), TICK (value, 5-minute columns from 09:30 (bar close; hover for its high/low), 5-min average, high/low) |
+| Market internals | NYSE / Nasdaq toggle: net advance–decline, up / down volume share (both values, the leading side boxed; chart of the net share = up % − down % in 5-minute columns from 0 like ADD / TICK: green above when buyers hold more volume, pink below when sellers do; 30-minute momentum), TICK (value, 5-minute columns from 09:30 (bar close; hover for its high/low), 5-min average, high/low) |
 | Heatmap | 11 sectors by actual S&P 500 weight: from open, gap, from prev close, vs SPY, contribution (bps) |
 | Calendar | Today's releases (released ones marked) + the rest of the week |
 
