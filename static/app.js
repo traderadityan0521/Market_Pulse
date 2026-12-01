@@ -25,7 +25,7 @@ const state = {
   instrument: 'SPY', tf: '5m', order: 'weight', metric: 'prev', exchange: 'nyse',
   snap: null, error: null, built: false, offset: 0,
   sectorNodes: new Map(), calendarKey: null, lastPrices: {},
-  chartGeo: null, hover: null, internalsGeo: {}, lastTicks: {},
+  chartGeo: null, hover: null, internalsGeo: {}, internalsHover: {}, lastTicks: {},
 };
 
 const $ = (id) => document.getElementById(id);
@@ -247,7 +247,12 @@ function buildShell() {
   ['add', 'vol', 'tick'].forEach((name) => {
     const c = $(`${name}-line`);
     c.addEventListener('mousemove', (e) => lineTip(name, e));
-    c.addEventListener('mouseleave', hideTip);
+    c.addEventListener('mouseleave', () => {
+      hideTip();
+      const geo = state.internalsGeo[name];
+      state.internalsHover[name] = null;
+      if (geo) drawLine(name, geo.points, geo.session);
+    });
   });
   const gauge = $('sentiment');
   const showBreakdown = () => {
@@ -774,57 +779,102 @@ function fiveMinute(points) {
   return [...bars.values()].sort((a, b) => a[0] - b[0]).map((b) => b.slice(0, 4));
 }
 
-/* One column per 5 minutes of the session so far, drawn from the reference level
-   (0 for ADD / TICK, 50 % for up-volume share): above it green, below it pink. */
-function drawLine(name, points) {
+/* Column chart: one 5-minute column per slot on a fixed 09:30–close axis, drawn
+   from the reference level (0 for ADD / TICK, 50 % for up-volume share): above it
+   green, below it pink. Value scale on the right, hourly time labels below; the
+   live (last) column is full colour, the hovered one is highlighted. */
+function drawLine(name, points, session, hoverIdx = null) {
   const spec = INTERNAL_LINES[name];
   const g = setupCanvas($(`${name}-line`));
   state.internalsGeo[name] = null;
   if (!g) return;
   const { c, w, h } = g;
-  const m = { l: 1, r: 1, t: 6, b: 6 };
-  c.strokeStyle = COLORS.grid; c.lineWidth = 1;
-  for (let i = 0; i <= 4; i += 1) {                 // grid, as on the desk mock-up
-    const y = Math.round(m.t + ((h - m.t - m.b) * i) / 4) + 0.5;
-    c.beginPath(); c.moveTo(m.l, y); c.lineTo(w - m.r, y); c.stroke();
+  const m = { l: 2, r: 38, t: 8, b: 18 };
+  const plotH = h - m.t - m.b, innerW = w - m.l - m.r;
+  // time axis: the whole session, so columns keep their width and position all day
+  const t0 = session?.start_ts ?? points[0]?.[0];
+  const tEnd = session?.end_ts ?? (points.length ? points[points.length - 1][0] + INTERNAL_BAR : null);
+  if (!Number.isFinite(t0) || !Number.isFinite(tEnd) || tEnd <= t0) {
+    c.strokeStyle = COLORS.grid; c.lineWidth = 1;
+    c.beginPath(); c.moveTo(m.l, h / 2 + 0.5); c.lineTo(w - m.r, h / 2 + 0.5); c.stroke();
+    return;
   }
-  if (!points.length) return;
+  const slots = Math.max(Math.ceil((tEnd - t0) / INTERNAL_BAR), 1);
+  const t1 = t0 + slots * INTERNAL_BAR;
+  const x = (t) => m.l + ((t - t0) / (t1 - t0)) * innerW;
+  // value axis: nice round steps that always include the reference level
   const values = points.map((p) => p[1]).concat(spec.base);
   let lo = Math.min(...values), hi = Math.max(...values);
-  const pad = (hi - lo || Math.abs(hi) || 1) * 0.1;
-  lo -= pad; hi += pad;
-  const t0 = points[0][0];
-  const step = INTERNAL_BAR;
-  const slots = Math.max(Math.round((points[points.length - 1][0] - t0) / step) + 1, 1);
-  const t1 = t0 + slots * step;                     // each 5-minute bar owns one slot
-  const innerW = w - m.l - m.r;
+  if (name === 'vol') { lo = Math.min(lo, 45); hi = Math.max(hi, 55); }
+  else { const pad = Math.max(hi - lo, 1) * 0.08; lo -= pad; hi += pad; }
+  const stepV = niceStep(hi - lo, 4);
+  lo = Math.floor(lo / stepV) * stepV; hi = Math.ceil(hi / stepV) * stepV;
+  const y = (v) => m.t + ((hi - v) / (hi - lo)) * plotH;
+  c.font = '10px ui-monospace, Consolas, monospace'; c.textBaseline = 'middle';
+  for (let v = lo; v <= hi + stepV / 2; v += stepV) {
+    const yy = Math.round(y(v)) + 0.5;
+    c.strokeStyle = COLORS.grid; c.lineWidth = 1;
+    c.beginPath(); c.moveTo(m.l, yy); c.lineTo(w - m.r, yy); c.stroke();
+    c.fillStyle = COLORS.axis;
+    c.fillText(name === 'vol' ? `${Math.round(v)}%` : sInt(v), w - m.r + 5, yy);
+  }
+  // hourly time labels
+  c.textBaseline = 'alphabetic'; c.textAlign = 'center';
+  for (let t = Math.ceil(t0 / 3600) * 3600; t <= t1; t += 3600) {
+    const xx = x(t);
+    if (xx < m.l + 12 || xx > w - m.r - 10) continue;
+    c.strokeStyle = COLORS.grid; c.beginPath(); c.moveTo(Math.round(xx) + 0.5, m.t); c.lineTo(Math.round(xx) + 0.5, m.t + plotH); c.stroke();
+    c.fillStyle = COLORS.axis; c.fillText(hm(t), xx, h - 4);
+  }
+  c.textAlign = 'left';
+  // columns
   const slotW = innerW / slots;
-  const gap = slotW >= 4 ? 1 : 0;                   // gaps only when there is room
-  const x = (t) => m.l + ((t - t0) / (t1 - t0)) * innerW;
-  const y = (v) => m.t + ((hi - v) / (hi - lo)) * (h - m.t - m.b);
+  const gap = slotW >= 5 ? Math.max(1, Math.round(slotW * 0.18)) : slotW >= 3 ? 1 : 0;
   const baseY = Math.round(y(spec.base));
-  points.forEach(([t, v]) => {
-    const left = Math.round(x(t)), right = Math.round(x(t + step));  // whole pixels: no banding
+  const radius = slotW >= 5 ? 1.5 : 0;
+  points.forEach(([t, v], i) => {
+    const left = Math.round(x(t)), right = Math.round(x(t + INTERNAL_BAR));  // whole pixels
     const top = Math.round(y(v));
-    c.fillStyle = v >= spec.base ? COLORS.up : COLORS.down;
-    c.fillRect(left, Math.min(baseY, top), Math.max(right - left - gap, 1),
-      Math.max(Math.abs(baseY - top), 1));
+    const bw = Math.max(right - left - gap, 1), bh = Math.max(Math.abs(baseY - top), 1);
+    const upBar = v >= spec.base;
+    const last = i === points.length - 1, hovered = i === hoverIdx;
+    c.globalAlpha = hovered || last ? 1 : 0.78;
+    c.fillStyle = upBar ? COLORS.up : COLORS.down;
+    if (radius) {                                    // rounded outer end of the column
+      const yTop = upBar ? baseY - bh : baseY;
+      roundRect(c, left, yTop, bw, bh, Math.min(radius, bh / 2));
+      c.fill();
+      c.fillRect(left, upBar ? baseY - Math.min(radius, bh) : baseY, bw, Math.min(radius, bh));
+    } else {
+      c.fillRect(left, Math.min(baseY, top), bw, bh);
+    }
+    if (hovered) {
+      c.globalAlpha = 1; c.strokeStyle = COLORS.ink; c.lineWidth = 1;
+      c.strokeRect(left - 0.5, Math.min(baseY, top) - 0.5, bw + 1, bh + 1);
+    }
   });
+  c.globalAlpha = 1;
+  // reference level
   c.setLineDash([4, 4]); c.strokeStyle = COLORS.level; c.lineWidth = 1;
-  c.beginPath(); c.moveTo(m.l, Math.round(baseY) + 0.5); c.lineTo(w - m.r, Math.round(baseY) + 0.5); c.stroke();
+  c.beginPath(); c.moveTo(m.l, baseY + 0.5); c.lineTo(w - m.r, baseY + 0.5); c.stroke();
   c.setLineDash([]);
-  state.internalsGeo[name] = { points, x, t0, t1, w, m };
+  state.internalsGeo[name] = { points, session, x, t0, t1, w, m };
 }
 
 function lineTip(name, e) {
   const geo = state.internalsGeo[name];
-  if (!geo) return;
+  if (!geo || !geo.points.length) return;
   const r = e.currentTarget.getBoundingClientRect();
   // 5-minute column under the pointer (each column spans [t, t + 300))
   const t = geo.t0 + ((e.clientX - r.left - geo.m.l) / (geo.w - geo.m.l - geo.m.r)) * (geo.t1 - geo.t0)
     - INTERNAL_BAR / 2;
-  let best = geo.points[0];
-  geo.points.forEach((p) => { if (Math.abs(p[0] - t) < Math.abs(best[0] - t)) best = p; });
+  let idx = 0;
+  geo.points.forEach((p, i) => { if (Math.abs(p[0] - t) < Math.abs(geo.points[idx][0] - t)) idx = i; });
+  const best = geo.points[idx];
+  if (state.internalsHover[name] !== idx) {          // highlight the hovered column
+    state.internalsHover[name] = idx;
+    drawLine(name, geo.points, geo.session, idx);
+  }
   const spec = INTERNAL_LINES[name];
   const cls = (v) => (name === 'vol' ? (v >= 50 ? 'pos' : 'neg') : tone(v));
   const [start, close, high, low] = best;
@@ -863,7 +913,8 @@ function paintInternals(snap) {
   const rows = i.series || [];
   Object.entries(INTERNAL_LINES).forEach(([name, spec]) => {
     const col = ex.col + spec.offset;
-    drawLine(name, fiveMinute(rows.filter((r) => Number.isFinite(r[col])).map((r) => [r[0], r[col]])));
+    drawLine(name, fiveMinute(rows.filter((r) => Number.isFinite(r[col])).map((r) => [r[0], r[col]])),
+      snap.session, state.internalsHover[name]);
   });
 }
 
