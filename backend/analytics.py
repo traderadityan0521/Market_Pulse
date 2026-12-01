@@ -452,6 +452,9 @@ def build_snapshot(settings: Settings, store: Store, feed_state: dict, calendar:
             "start_ts": start_ts,
             "end_ts": end_ts,
         },
+        # current / next cash session (holidays and early closes included):
+        # drives the open / close countdown independently of the day on screen
+        "market": clock.market_clock(now),
         "benchmarks": benchmarks,
         "charts": charts,
         "sectors": sectors,

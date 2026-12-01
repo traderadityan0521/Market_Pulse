@@ -86,6 +86,8 @@ function paintHeader() {
   pill.className = `pill${live && !state.error ? ' live' : ''}`;
   $('lag').textContent = lagText;
   paintCountdown();
+  paintMarketClock();
+  paintMiniHeader(label, live && !state.error);
 }
 
 /* ------------------------------------------------------------------- shell */
@@ -109,6 +111,19 @@ function buildShell() {
         <h1>Live market overview</h1>
         <p class="intro">Benchmarks, participation and sector leadership since the U.S. cash open.</p>
       </div>
+      <section class="panel mclock" id="mclock" aria-label="Market open and close countdown">
+        <div class="top">
+          <h2 id="mc-phase">Market clock</h2>
+          <button type="button" id="mc-sound" class="mc-sound" aria-pressed="false"
+            title="Sound alerts: opening / closing bell and 60 · 15 · 5 · 1-minute warnings">🔕 Sound</button>
+        </div>
+        <div class="mc-main">
+          <b class="mc-count" id="mc-count" aria-live="off">--:--</b>
+          <span class="mc-to" id="mc-to">—</span>
+        </div>
+        <div class="mc-track" id="mc-track" aria-hidden="true"><i class="mc-fill" id="mc-fill"></i><span id="mc-marks"></span></div>
+        <small class="mc-meta" id="mc-meta">Waiting for the exchange clock</small>
+      </section>
       <section class="panel sentiment" id="sentiment" tabindex="0" aria-label="Overall SPX sentiment"
         aria-describedby="sent-meta">
         <div class="top"><h2>Overall SPX sentiment</h2><strong id="sent-score" class="sent-score">—</strong></div>
@@ -199,9 +214,9 @@ function buildShell() {
             <div class="val" id="add-val">—</div>
             <div class="mini"><canvas id="add-line" role="img" aria-label="Net advance–decline trend"></canvas></div>
             <small id="add-sub">—</small></div>
-          <div><small>Up-volume share</small>
-            <div class="val" id="vol-val">—</div>
-            <div class="mini"><canvas id="vol-line" role="img" aria-label="Up-volume share trend"></canvas></div>
+          <div><small>Up / down volume share</small>
+            <div class="val vol-pair" id="vol-val">—</div>
+            <div class="mini"><canvas id="vol-line" role="img" aria-label="Up and down volume share per 5 minutes"></canvas></div>
             <small id="vol-sub">—</small></div>
           <div><small>TICK</small>
             <div class="val" id="tick-val">—</div>
@@ -268,6 +283,8 @@ function buildShell() {
   gauge.addEventListener('focus', showBreakdown);
   gauge.addEventListener('mouseleave', hideTip);
   gauge.addEventListener('blur', hideTip);
+  $('mc-sound').addEventListener('click', () => sound.toggle());
+  sound.paintButton();
   state.built = true;
 }
 
@@ -400,6 +417,178 @@ function paintEvent(snap) {
   $('event-title').title = ev.title;
   $('event-impact').innerHTML = `<span class="impact ${esc(ev.impact)}"></span>${esc(ev.impact)}`;
   paintCountdown();
+}
+
+/* ------------------------------------------------------------ market clock */
+/* Countdown to the opening bell (live MM:SS in the final hour) and to the close
+   (power hour), on exchange time from the server (holidays / early closes come
+   from the backend). Alerts fire only on a real-time crossing, never on page
+   load, and at most once each. Sound is synthesised (no files) with WebAudio. */
+const SOUND_KEY = 'equistar.sound';
+const sound = {
+  ctx: null,
+  on: (() => { try { return localStorage.getItem(SOUND_KEY) === 'on'; } catch { return false; } })(),
+  ready() { return Boolean(this.ctx && this.ctx.state === 'running'); },
+  unlock() {
+    const AC = window.AudioContext || window.webkitAudioContext;
+    if (!AC) return false;
+    if (!this.ctx) this.ctx = new AC();
+    if (this.ctx.state === 'suspended') this.ctx.resume().then(() => this.paintButton()).catch(() => {});
+    return true;
+  },
+  toggle() {
+    this.on = !this.on;
+    try { localStorage.setItem(SOUND_KEY, this.on ? 'on' : 'off'); } catch { /* private mode */ }
+    if (this.on && this.unlock()) setTimeout(() => this.play('soft'), 60);   // confirmation chime
+    this.paintButton();
+  },
+  paintButton() {
+    const b = $('mc-sound');
+    if (!b) return;
+    const armed = this.on && this.ready();
+    b.textContent = !this.on ? '🔕 Sound' : armed ? '🔔 Sound' : '🔔 Click to arm';
+    b.title = !this.on ? 'Sound alerts off: click to enable (opening / closing bell, 60 · 15 · 5 · 1-minute warnings)'
+      : armed ? 'Sound alerts on: click to mute' : 'The browser needs one click on the page before it can play sound';
+    b.setAttribute('aria-pressed', String(this.on));
+  },
+  tone(freq, start, dur, gain, type = 'sine') {
+    const c = this.ctx, o = c.createOscillator(), g = c.createGain();
+    o.type = type; o.frequency.value = freq;
+    g.gain.setValueAtTime(0.0001, start);
+    g.gain.exponentialRampToValueAtTime(gain, start + 0.02);
+    g.gain.exponentialRampToValueAtTime(0.0001, start + dur);
+    o.connect(g).connect(c.destination);
+    o.start(start); o.stop(start + dur + 0.05);
+  },
+  play(kind) {
+    if (!this.on || !this.ready()) return;
+    const t = this.ctx.currentTime + 0.02;
+    if (kind === 'bell') {                                // opening / closing bell: three strikes
+      [0, 0.5, 1.0].forEach((d) => { this.tone(1318.5, t + d, 1.3, 0.22, 'triangle'); this.tone(659.3, t + d, 1.3, 0.09); });
+    } else if (kind === 'warn') {                         // countdown warning: two-tone chime
+      this.tone(880, t, 0.35, 0.18); this.tone(660, t + 0.3, 0.55, 0.18);
+    } else {
+      this.tone(784, t, 0.45, 0.14);                      // soft notice
+    }
+  },
+};
+// a saved "on" needs one user gesture after a reload before the browser allows audio
+document.addEventListener('pointerdown', () => { if (sound.on) sound.unlock(); }, { once: true });
+
+const pad2 = (n) => String(n).padStart(2, '0');
+const fmtCount = (s) => {                                  // H:MM:SS / MM:SS
+  s = Math.max(0, Math.floor(s));
+  const h = Math.floor(s / 3600), m = Math.floor((s % 3600) / 60), x = s % 60;
+  return h ? `${h}:${pad2(m)}:${pad2(x)}` : `${pad2(m)}:${pad2(x)}`;
+};
+const fmtLong = (s) => {                                   // 2d 4h · 13h 05m
+  s = Math.max(0, Math.floor(s));
+  const d = Math.floor(s / 86400), h = Math.floor((s % 86400) / 3600), m = Math.floor((s % 3600) / 60);
+  return d ? `${d}d ${h}h` : `${h}h ${pad2(m)}m`;
+};
+
+function clockAlerts(mk) {
+  const O = mk.open_ts, C = mk.close_ts;
+  return [
+    [O - 3600, 'warn', 'Market opens in 60 minutes'],
+    [O - 900, 'warn', '15 minutes to the opening bell'],
+    [O - 300, 'warn', '5 minutes to the open'],
+    [O - 60, 'warn', '1 minute to the open'],
+    [O, 'bell', 'Opening bell · cash session open'],
+    [O + 1800, 'soft', 'Opening range complete (first 30 min)'],
+    [C - 3600, 'warn', 'Power hour · 60 minutes to the close'],
+    [C - 900, 'warn', '15 minutes to the close'],
+    [C - 600, 'soft', 'Closing imbalances (MOC) publish now'],
+    [C - 300, 'warn', '5 minutes to the close'],
+    [C - 60, 'warn', '1 minute to the close'],
+    [C, 'bell', 'Closing bell · session closed'],
+  ];
+}
+
+function fireClockAlert(kind, text, now) {
+  state.clockAlert = { text, until: now + 15 };
+  sound.play(kind);
+  const box = $('mclock');
+  box.classList.remove('alerting'); void box.offsetWidth;   // restart the flash
+  box.classList.add('alerting');
+}
+
+function paintMarketClock() {
+  const mk = state.snap?.market;
+  const box = $('mclock');
+  if (!mk || !box || !Number.isFinite(mk.open_ts)) return;
+  const now = serverNow();
+  const O = mk.open_ts, C = mk.close_ts;
+
+  // alerts: real-time crossings only (the previous session is kept so the closing
+  // bell is not lost when the server rolls "market" over to the next day)
+  if (state.clockMk?.day !== mk.day) { state.clockPrevMk = state.clockMk; state.clockMk = mk; }
+  const prev = state.clockPrev;
+  state.clockPrev = now;
+  state.clockFired = state.clockFired || new Set();
+  if (prev != null && now > prev && now - prev < 30) {
+    [mk, state.clockPrevMk].filter(Boolean).flatMap(clockAlerts).forEach(([t, kind, text]) => {
+      if (prev < t && t <= now && !state.clockFired.has(t)) { state.clockFired.add(t); fireClockAlert(kind, text, now); }
+    });
+  }
+
+  const sameDay = DAYKEY.format(new Date(O * 1000)) === DAYKEY.format(new Date(now * 1000));
+  const marks = (list) => list.map(([p, label]) => `<b style="left:${(p * 100).toFixed(2)}%" title="${label}"></b>`).join('');
+  let phase, tone, count, to, fill, markKey, markHtml, meta;
+  if (now < O - 3600) {                                    // overnight / weekend / holiday
+    phase = sameDay ? 'Pre-market' : 'Market closed';
+    tone = 'calm';
+    count = fmtLong(O - now);
+    to = `to the open · ${sameDay ? 'today' : DAY.format(new Date(O * 1000))} ${hm(O)} ET`;
+    const P = mk.prev_close_ts;
+    fill = P && O > P ? (now - P) / (O - P) : 0;
+    markKey = 'overnight'; markHtml = '';
+    meta = `Live countdown + alerts from ${hm(O - 3600)} ET`;
+  } else if (now < O) {                                    // final hour before the open
+    const left = O - now;
+    phase = 'Opening bell';
+    tone = left <= 300 ? 'hot' : left <= 900 ? 'warn' : 'soon';
+    count = fmtCount(left);
+    to = `to the open (${hm(O)} ET)`;
+    fill = (now - (O - 3600)) / 3600;
+    markKey = 'pre'; markHtml = marks([[0.75, '15 min to open'], [55 / 60, '5 min to open']]);
+    meta = 'Alerts at 60 · 15 · 5 · 1 min';
+  } else if (now < C - 3600) {                             // regular session
+    const tod = Number(HM.format(new Date(now * 1000)).replace(':', ''));   // HHMM, ET
+    phase = now < O + 1800 ? 'Opening range' : tod < 1130 ? 'Morning session' : tod < 1330 ? 'Midday' : 'Afternoon';
+    tone = 'open';
+    count = fmtCount(C - now);
+    to = `to the close (${hm(C)} ET)`;
+    fill = (now - O) / (C - O);
+    const span = C - O;
+    markKey = `day${O}`;
+    markHtml = marks([[1800 / span, `Opening range ends ${hm(O + 1800)}`], [(span - 3600) / span, `Power hour ${hm(C - 3600)}`],
+      [(span - 600) / span, `MOC imbalances ${hm(C - 600)}`]]);
+    meta = now < O + 1800 ? `Opening range ends ${hm(O + 1800)} ET`
+      : `Power hour starts ${hm(C - 3600)} ET${mk.early_close ? ' · early close today' : ''}`;
+  } else if (now < C) {                                    // power hour / closing cross
+    const left = C - now;
+    phase = now >= C - 600 ? 'Closing cross' : 'Power hour';
+    tone = left <= 300 ? 'hot' : 'warn';
+    count = fmtCount(left);
+    to = `to the close (${hm(C)} ET)`;
+    fill = (now - (C - 3600)) / 3600;
+    markKey = 'ph'; markHtml = marks([[50 / 60, `MOC imbalances ${hm(C - 600)}`], [55 / 60, '5 min to close']]);
+    meta = now < C - 600 ? `MOC imbalances publish ${hm(C - 600)} ET` : 'Closing auction · imbalances out';
+  } else {
+    phase = 'Market closed'; tone = 'calm'; count = '--:--'; to = 'session ended'; fill = 1;
+    markKey = 'closed'; markHtml = ''; meta = 'Loading the next session…';
+  }
+  const alert = state.clockAlert && now < state.clockAlert.until ? state.clockAlert.text : null;
+  $('mc-phase').textContent = phase;
+  $('mc-count').textContent = count;
+  $('mc-to').textContent = to;
+  $('mc-fill').style.width = `${(Math.max(0, Math.min(1, fill)) * 100).toFixed(2)}%`;
+  if (state.clockMarks !== markKey) { $('mc-marks').innerHTML = markHtml; state.clockMarks = markKey; }
+  const metaEl = $('mc-meta');
+  metaEl.textContent = alert ? `🔔 ${alert}` : meta;
+  metaEl.classList.toggle('alert', Boolean(alert));
+  box.dataset.tone = tone;
 }
 
 /* --------------------------------------------------------------- sentiment */
@@ -757,7 +946,8 @@ function drawCrosshair() {
 const EXCHANGE = { nyse: { label: 'NYSE', col: 1 }, nasdaq: { label: 'Nasdaq', col: 4 } };
 const INTERNAL_LINES = {
   add: { offset: 0, base: 0, fmt: (v) => sInt(v) },
-  vol: { offset: 1, base: 50, fmt: (v) => `${v.toFixed(1)}%` },
+  // balance chart: columns grow up from 50/50 when buyers lead, down when sellers lead
+  vol: { offset: 1, base: 50, balance: true, fmt: (v) => `${v.toFixed(1)}%` },
   tick: { offset: 2, base: 0, fmt: (v) => sInt(v) },
 };
 
@@ -789,7 +979,7 @@ function drawLine(name, points, session, hoverIdx = null) {
   state.internalsGeo[name] = null;
   if (!g) return;
   const { c, w, h } = g;
-  const m = { l: 2, r: 38, t: 8, b: 18 };
+  const m = { l: 2, r: spec.balance ? 46 : 38, t: 8, b: 18 };
   const plotH = h - m.t - m.b, innerW = w - m.l - m.r;
   // time axis: the whole session, so columns keep their width and position all day
   const t0 = session?.start_ts ?? points[0]?.[0];
@@ -803,20 +993,35 @@ function drawLine(name, points, session, hoverIdx = null) {
   const t1 = t0 + slots * INTERNAL_BAR;
   const x = (t) => m.l + ((t - t0) / (t1 - t0)) * innerW;
   // value axis: nice round steps that always include the reference level
-  const values = points.map((p) => p[1]).concat(spec.base);
-  let lo = Math.min(...values), hi = Math.max(...values);
-  if (name === 'vol') { lo = Math.min(lo, 45); hi = Math.max(hi, 55); }
-  else { const pad = Math.max(hi - lo, 1) * 0.08; lo -= pad; hi += pad; }
-  const stepV = niceStep(hi - lo, 4);
-  lo = Math.floor(lo / stepV) * stepV; hi = Math.ceil(hi / stepV) * stepV;
+  let lo, hi, stepV;
+  if (spec.balance) {
+    // symmetric around 50/50, zoomed to the day's range (at least ±10 pts) so a
+    // few points of swing in the session share are clearly visible
+    const dev = Math.max(...points.map((p) => Math.abs(p[1] - 50)), 0);
+    const span = Math.max(10, Math.ceil((dev * 1.15) / 10) * 10);   // whole-number, symmetric labels
+    lo = 50 - span; hi = 50 + span; stepV = span / 2;
+  } else {
+    const values = points.map((p) => p[1]).concat(spec.base);
+    lo = Math.min(...values); hi = Math.max(...values);
+    const pad = Math.max(hi - lo, 1) * 0.08; lo -= pad; hi += pad;
+    stepV = niceStep(hi - lo, 4);
+    lo = Math.floor(lo / stepV) * stepV; hi = Math.ceil(hi / stepV) * stepV;
+  }
   const y = (v) => m.t + ((hi - v) / (hi - lo)) * plotH;
   c.font = '10px ui-monospace, Consolas, monospace'; c.textBaseline = 'middle';
   for (let v = lo; v <= hi + stepV / 2; v += stepV) {
     const yy = Math.round(y(v)) + 0.5;
     c.strokeStyle = COLORS.grid; c.lineWidth = 1;
     c.beginPath(); c.moveTo(m.l, yy); c.lineTo(w - m.r, yy); c.stroke();
-    c.fillStyle = COLORS.axis;
-    c.fillText(name === 'vol' ? `${Math.round(v)}%` : sInt(v), w - m.r + 5, yy);
+    let label = sInt(v);
+    if (spec.balance) {                              // trader terms: who holds the volume
+      const r = Math.round(v);
+      label = r === 50 ? '50/50' : r > 50 ? `${r}% up` : `${100 - r}% dn`;
+      c.fillStyle = r === 50 ? COLORS.text : r > 50 ? COLORS.upTxt : COLORS.downTxt;
+    } else {
+      c.fillStyle = COLORS.axis;
+    }
+    c.fillText(label, w - m.r + 5, yy);
   }
   // hourly time labels
   c.textBaseline = 'alphabetic'; c.textAlign = 'center';
@@ -878,6 +1083,16 @@ function lineTip(name, e) {
   const spec = INTERNAL_LINES[name];
   const cls = (v) => (name === 'vol' ? (v >= 50 ? 'pos' : 'neg') : tone(v));
   const [start, close, high, low] = best;
+  if (spec.balance) {                                // up / down share at the bar's close
+    const lead = close - (100 - close);              // points by which up leads down
+    const prev = idx > 0 ? geo.points[idx - 1][1] : null;
+    const move = prev == null ? '' : `<br><small>vs prior bar</small> <span class="${tone(close - prev)}">${signed(close - prev, 1)} pts up-share</span>`;
+    showTip(`<small>${hm(start)}–${hm(start + INTERNAL_BAR)} ET</small><br>`
+      + `Up <b class="pos">${spec.fmt(close)}</b> · Down <b class="neg">${spec.fmt(100 - close)}</b>`
+      + `<br>${lead >= 0 ? '<span class="pos">Buyers</span>' : '<span class="neg">Sellers</span>'} lead by ${Math.abs(lead).toFixed(1)} pts${move}`,
+    e.clientX, e.clientY);
+    return;
+  }
   showTip(`<small>${hm(start)}–${hm(start + INTERNAL_BAR)} ET</small><br>`
     + `${{ add: 'ADD', vol: 'Up volume', tick: 'TICK' }[name]} <b class="${cls(close)}">${spec.fmt(close)}</b>`
     + `<br><small>H</small> <span class="${cls(high)}">${spec.fmt(high)}</span>`
@@ -905,8 +1120,32 @@ function paintInternals(snap) {
     ? `${d.advancers.toLocaleString('en-US')} adv · ${d.decliners.toLocaleString('en-US')} dec · ${d.unchanged.toLocaleString('en-US')} flat`
     : 'vs prior close';
   const up = d.up_volume_pct;
-  $('vol-val').innerHTML = Number.isFinite(up) ? `<span class="${up >= 50 ? 'pos' : 'neg'}">${up.toFixed(1)}%</span>` : '—';
-  $('vol-sub').textContent = Number.isFinite(up) ? `${(100 - up).toFixed(1)}% down volume` : '—';
+  if (Number.isFinite(up)) {
+    const down = Number.isFinite(d.down_volume_pct) ? d.down_volume_pct : 100 - up;
+    const lead = up >= down ? 'up' : 'down';           // the side in control is boxed
+    $('vol-val').innerHTML = `<span class="vshare pos${lead === 'up' ? ' lead' : ''}"><small>UP</small>${up.toFixed(1)}%</span>`
+      + `<span class="vshare neg${lead === 'down' ? ' lead' : ''}"><small>DOWN</small>${down.toFixed(1)}%</span>`;
+    const gapPts = Math.abs(up - down);
+    // momentum: change of the up-volume share over the last 30 minutes of the series
+    const col = ex.col + 1;
+    const hist = (i.series || []).filter((r) => Number.isFinite(r[col]));
+    let momentum = '';
+    if (hist.length > 1) {
+      const lastTs = hist[hist.length - 1][0];
+      const past = [...hist].reverse().find((r) => r[0] <= lastTs - 1800);
+      if (past) {
+        const chg = hist[hist.length - 1][col] - past[col];
+        momentum = Math.abs(chg) < 0.05 ? ' · steady over 30 min'
+          : ` · <span class="${tone(chg)}">${signed(chg, 1)}</span> up-share in 30 min`;
+      }
+    }
+    $('vol-sub').innerHTML = (gapPts < 0.05 ? 'Volume evenly split'
+      : `<span class="${lead === 'up' ? 'pos' : 'neg'}">${lead === 'up' ? 'Buyers' : 'Sellers'}</span> lead by ${gapPts.toFixed(1)} pts`)
+      + momentum;
+  } else {
+    $('vol-val').textContent = '—';
+    $('vol-sub').textContent = '—';
+  }
   $('tick-val').innerHTML = toned(d.tick);
   $('tick-sub').innerHTML = `5-min avg ${Number.isFinite(d.tick_avg) ? toned(d.tick_avg) : '—'}`
     + (Number.isFinite(d.tick_high) ? ` · H ${toned(d.tick_high)} · L ${toned(d.tick_low)}` : '');
@@ -1038,10 +1277,177 @@ function paintTags(snap) {
   $('tags').innerHTML = tags.join('');
 }
 
+/* ---------------------------------------------------------- mini dashboard */
+/* A small always-on-top window (Document Picture-in-Picture on Chrome / Edge;
+   a regular pop-up elsewhere) with SPX sentiment, TICK, VIX and implied SPX.
+   It computes nothing: every value is the snapshot the main page just painted;
+   the one-line hints only translate those values into words for new traders. */
+const MINI_SIZE = { width: 360, height: 372 };
+const MINI_CSS = `
+body.mini-body{margin:0;background:var(--bg);font-size:13px;overflow:hidden}
+.mini-wrap{padding:10px 12px;display:flex;flex-direction:column;gap:8px;height:100vh;box-sizing:border-box}
+.mini-head{display:flex;align-items:center;gap:8px;font:11px ui-monospace,Consolas,monospace}
+.mini-brand{font:700 11px system-ui,"Segoe UI",sans-serif;letter-spacing:.08em;color:var(--muted);flex:1;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.mini-head .pill{padding:3px 8px;font-size:10.5px}
+.mini-clock{color:var(--txt)}
+.mini-cap{font-size:10px;letter-spacing:.08em;color:var(--faint);font-weight:600;text-transform:uppercase}
+.mini-sent{background:var(--panel);border:1px solid var(--line);border-radius:9px;padding:9px 11px}
+.mini-row{display:flex;justify-content:space-between;align-items:baseline;gap:8px}
+.mini-score{font-size:17px;font-weight:700;font-variant-numeric:tabular-nums;white-space:nowrap}
+.mini-sent .scale{margin:7px 0 4px}
+.mini-hint{display:block;font-size:11px;color:var(--muted);margin-top:3px;line-height:1.35}
+.mini-grid{display:grid;grid-template-columns:1fr 1fr;gap:8px;flex:1}
+.mini-tile{background:var(--panel);border:1px solid var(--line);border-radius:9px;padding:8px 10px;display:flex;flex-direction:column;gap:1px;min-width:0}
+.mini-tile b{font-size:20px;font-weight:700;font-variant-numeric:tabular-nums;line-height:1.15}
+.mini-tile small{font-size:11px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.mini-foot{font-size:10px;color:var(--faint);text-align:center}`;
+const mini = { win: null, doc: null };
+const mq = (id) => mini.doc?.getElementById(id);
+
+function miniMarkup() {
+  return `<div class="mini-wrap">
+    <div class="mini-head"><span class="mini-brand">EQUISTAR · MARKET PULSE</span>
+      <span class="pill" id="m-pill"><i></i><span id="m-label">—</span></span><span class="mini-clock" id="m-clock">—</span></div>
+    <section class="mini-sent" id="m-sent">
+      <div class="mini-row"><span class="mini-cap">SPX sentiment</span><b class="mini-score" id="m-score">—</b></div>
+      <div class="scale"><i class="z1"></i><i class="z2"></i><i class="z3"></i><i class="z4"></i><i class="z5"></i><b id="m-marker" hidden></b></div>
+      <div class="ends"><span>−100 bearish</span><span>0</span><span>+100 bullish</span></div>
+      <small class="mini-hint" id="m-sent-hint">Waiting for market data</small>
+    </section>
+    <div class="mini-grid">
+      <div class="mini-tile" id="m-spx-tile"><span class="mini-cap">SPX · implied</span><b id="m-spx">—</b><small id="m-spx-chg"></small><small class="mini-hint" id="m-spx-hint"></small></div>
+      <div class="mini-tile" id="m-vix-tile"><span class="mini-cap">VIX · fear gauge</span><b id="m-vix">—</b><small id="m-vix-chg"></small><small class="mini-hint" id="m-vix-hint"></small></div>
+      <div class="mini-tile" id="m-tny-tile"><span class="mini-cap">TICK · NYSE</span><b id="m-tny">—</b><small id="m-tny-avg"></small><small class="mini-hint" id="m-tny-hint"></small></div>
+      <div class="mini-tile" id="m-tnq-tile"><span class="mini-cap">TICK · Nasdaq</span><b id="m-tnq">—</b><small id="m-tnq-avg"></small><small class="mini-hint" id="m-tnq-hint"></small></div>
+    </div>
+    <div class="mini-foot" id="m-foot">Live from the main dashboard · keep it open in the background</div>
+  </div>`;
+}
+
+const sentHint = (score) => (score >= 60 ? 'Strong, broad buying across the market'
+  : score >= 25 ? 'Buyers in control: most of the market is rising'
+    : score > -25 ? 'Mixed: no clear direction, be selective'
+      : score > -60 ? 'Sellers in control: most of the market is falling'
+        : 'Strong, broad selling across the market');
+const tickHint = (t) => (t >= 1000 ? 'Extreme buying burst' : t >= 500 ? 'Buying pressure'
+  : t > -500 ? 'Neutral' : t > -1000 ? 'Selling pressure' : 'Extreme selling burst');
+const vixHint = (v, chg) => `${v < 15 ? 'Calm' : v < 20 ? 'Normal' : v < 30 ? 'Elevated fear' : 'High fear'}`
+  + (Number.isFinite(chg) && chg !== 0 ? `, ${chg < 0 ? 'easing' : 'rising'}` : '');
+
+function paintMiniButton() {
+  const b = $('mini-btn');
+  const open = Boolean(mini.win && !mini.win.closed);
+  b.textContent = open ? '⧉ Close mini' : '⧉ Mini view';
+  b.setAttribute('aria-pressed', String(open));
+}
+
+function closeMini() {
+  mini.win = null; mini.doc = null;
+  paintMiniButton();
+}
+
+async function toggleMini() {
+  if (mini.win && !mini.win.closed) { mini.win.close(); closeMini(); return; }
+  let win = null;
+  try {   // always-on-top window (Chrome / Edge 116+); needs this click as the user gesture
+    if (window.documentPictureInPicture) win = await window.documentPictureInPicture.requestWindow(MINI_SIZE);
+  } catch { win = null; }
+  if (!win) {
+    win = window.open('', 'equistar-mini',
+      `popup=yes,width=${MINI_SIZE.width},height=${MINI_SIZE.height + 40},resizable=yes`);
+  }
+  if (!win) {
+    state.notice = { text: 'Mini view: the pop-up was blocked. Allow pop-ups for this site and click again.',
+      until: Date.now() + 8000 };
+    if (state.snap) paint(state.snap);
+    setTimeout(() => { if (state.snap) paint(state.snap); }, 8100);
+    return;
+  }
+  const doc = win.document;
+  doc.title = 'Equistar · Mini';
+  doc.head.innerHTML = '';
+  const sheet = doc.createElement('link');
+  sheet.rel = 'stylesheet';
+  sheet.href = document.querySelector('link[rel="stylesheet"]').href;   // same versioned stylesheet
+  const style = doc.createElement('style');
+  style.textContent = MINI_CSS;
+  doc.head.append(sheet, style);
+  doc.body.className = 'mini-body';
+  doc.body.innerHTML = miniMarkup();
+  mini.win = win; mini.doc = doc; mini.last = {};
+  win.addEventListener('pagehide', closeMini);
+  paintMiniButton();
+  if (state.snap) paintMini(state.snap);
+  paintHeader();
+}
+
+function miniFlash(id, key, value) {
+  const prev = mini.last[key];
+  mini.last[key] = value;
+  if (!Number.isFinite(prev) || !Number.isFinite(value) || prev === value) return;
+  const el = mq(id);
+  el.classList.remove('flash-up', 'flash-down');
+  void el.offsetWidth;
+  el.classList.add(value > prev ? 'flash-up' : 'flash-down');
+}
+
+function paintMiniHeader(label, live) {
+  if (!mini.doc) return;
+  if (!mini.win || mini.win.closed) { closeMini(); return; }
+  mq('m-clock').textContent = `${HMS.format(new Date(serverNow() * 1000))} ET`;
+  mq('m-label').textContent = label;
+  mq('m-pill').className = `pill${live ? ' live' : ''}`;
+}
+
+function paintMini(snap) {
+  if (!mini.doc) return;
+  if (!mini.win || mini.win.closed) { closeMini(); return; }
+  const s = snap.sentiment;
+  if (s && Number.isFinite(s.score)) {
+    mq('m-score').textContent = `${signed(s.score, 0)} ${s.label}`;
+    mq('m-score').className = `mini-score ${sentTone(s.score)}`;
+    mq('m-marker').hidden = false;
+    mq('m-marker').style.left = `${(Math.max(-100, Math.min(100, s.score)) + 100) / 2}%`;
+    const chg = Number.isFinite(s.change_5m) ? ` · ${signed(s.change_5m, 0)} pts in 5 min` : '';
+    mq('m-sent-hint').textContent = `${sentHint(s.score)}${chg}`;
+  } else {
+    mq('m-score').textContent = s?.label === 'Insufficient data' ? 'Insufficient data' : '—';
+    mq('m-score').className = 'mini-score';
+    mq('m-marker').hidden = true;
+    mq('m-sent-hint').textContent = 'Waiting for market data';
+  }
+  const b = snap.benchmarks || {};
+  [['SPX', 'm-spx'], ['VIX', 'm-vix']].forEach(([key, id]) => {
+    const d = b[key] || {};
+    mq(id).textContent = Number.isFinite(d.price) ? fmt(d.price) : '—';
+    mq(`${id}-chg`).innerHTML = Number.isFinite(d.change)
+      ? `<span class="${tone(d.change)}">${signed(d.change, 2)}</span> · ${pct(d.from_prev_pct)}` : '';
+    miniFlash(`${id}-tile`, key, d.price);
+  });
+  const spx = b.SPX || {};
+  mq('m-spx-hint').textContent = Number.isFinite(spx.from_prev_pct)
+    ? (spx.from_prev_pct > 0 ? 'Index up vs yesterday' : spx.from_prev_pct < 0 ? 'Index down vs yesterday' : 'Flat vs yesterday') : '';
+  const vix = b.VIX || {};
+  mq('m-vix-hint').textContent = Number.isFinite(vix.price) ? vixHint(vix.price, vix.change) : '';
+  const i = snap.internals || {};
+  [['nyse', 'm-tny'], ['nasdaq', 'm-tnq']].forEach(([ex, id]) => {
+    const d = i[ex] || {};
+    const ok = Number.isFinite(d.tick);
+    mq(id).innerHTML = ok ? toned(d.tick) : '—';
+    mq(`${id}-avg`).innerHTML = Number.isFinite(d.tick_avg) ? `5-min avg ${toned(d.tick_avg)}` : '';
+    // no flash here: TICK changes every second, a constantly flickering tile is noise
+    mq(`${id}-hint`).textContent = ok ? tickHint(d.tick) : (i.status === 'error' ? 'Feed reconnecting' : 'Waiting for the open');
+  });
+  mq('m-foot').textContent = snap.is_today
+    ? 'Live from the main dashboard · keep the main tab open'
+    : `${SHORTDAY.format(new Date(`${snap.day}T12:00:00Z`))} close · live again at the open`;
+}
+
 /* ------------------------------------------------------------------- render */
 function paint(snap) {
   const warnings = [...(snap.warnings || [])];
   if (state.error) warnings.unshift(`Dashboard connection: ${state.error}`);
+  if (state.notice && Date.now() < state.notice.until) warnings.unshift(state.notice.text);
   const banner = $('banner');
   banner.hidden = warnings.length === 0;
   banner.innerHTML = warnings.length ? `<b>Notice</b> · ${warnings.map(esc).join(' · ')}` : '';
@@ -1055,6 +1461,7 @@ function paint(snap) {
   paintSectors(snap);
   paintCalendar(snap);
   paintTags(snap);
+  paintMini(snap);
 }
 
 function applySnapshot(snap) {
@@ -1160,6 +1567,9 @@ window.addEventListener('resize', () => {
 document.addEventListener('visibilitychange', () => {
   if (!document.hidden) refreshOnce();
 });
+
+$('mini-btn').addEventListener('click', toggleMini);
+window.addEventListener('pagehide', () => { if (mini.win && !mini.win.closed) mini.win.close(); });
 
 setInterval(paintHeader, 250);
 /* Safety net: if the SSE pipe is down, keep polling so the desk is never stale. */

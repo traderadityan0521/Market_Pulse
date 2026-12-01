@@ -136,11 +136,12 @@ Databento gateway ─► receiver (callback, O(1)) ─► queue ─► worker (b
 
 | Block | Content |
 |---|---|
-| Header | LIVE / SYNCING / DELAYED, age of the last trade, ET clock |
+| Header | LIVE / SYNCING / DELAYED, age of the last trade, ET clock, **Mini view** button: a small always-on-top window (Document Picture-in-Picture on Chrome / Edge, pop-up elsewhere) with SPX sentiment, TICK NYSE / Nasdaq, VIX and implied SPX plus plain-English hints; it reuses the main page's data |
+| Market clock | Countdown to the opening bell (live MM:SS in the final hour) and to the close (power hour, closing cross); session phase and progress with opening-range / power-hour / MOC markers; holidays and early closes from the server; alerts at 60 · 15 · 5 · 1 min, opening / closing bell, opening-range end and MOC imbalances, with optional sound (🔔, remembered per browser) |
 | Sentiment (top right) | Overall SPX sentiment score with gauge, 5-minute change, coverage; hover for the component breakdown |
 | Cards | SPX (implied), SPY·ES, QQQ·NQ, IWM·RTY, VIX (computed), TICK NYSE | Nasdaq (session high/low), next U.S. release with countdown |
 | Chart | Candles 1m / 5m / 15m / 1h (aligned to 09:30), volume, VWAP, opening range, prior high / low / close, crosshair |
-| Market internals | NYSE / Nasdaq toggle: net advance–decline, up-volume share, TICK (value, 5-minute columns from 09:30 (bar close; hover for its high/low), 5-min average, high/low) |
+| Market internals | NYSE / Nasdaq toggle: net advance–decline, up / down volume share (both values, the leading side boxed; balance chart: 5-minute columns up from 50/50 when buyers lead, down when sellers lead, zoomed to the day's range; 30-minute momentum), TICK (value, 5-minute columns from 09:30 (bar close; hover for its high/low), 5-min average, high/low) |
 | Heatmap | 11 sectors by actual S&P 500 weight: from open, gap, from prev close, vs SPY, contribution (bps) |
 | Calendar | Today's releases (released ones marked) + the rest of the week |
 

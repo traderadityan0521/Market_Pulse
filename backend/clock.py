@@ -257,6 +257,27 @@ def session(now: datetime | None = None) -> dict:
     }
 
 
+def market_clock(now: datetime | None = None) -> dict:
+    """The current or next cash session, for the open / close countdown.
+
+    Before the close of a trading day this is that day's session; after it (or
+    on a weekend / holiday) it is the next trading day's. ``prev_close_ts`` is
+    the close of the session before it (the start of the "closed" stretch).
+    """
+    now = now or now_et()
+    day = now.date()
+    if not (is_trading_day(day) and now < session_close(day)):
+        day = next_trading_day(day)
+    prev = previous_trading_day(day)
+    return {
+        "day": day.isoformat(),
+        "open_ts": int(session_open(day).timestamp()),
+        "close_ts": int(session_close(day).timestamp()),
+        "early_close": close_time(day) != CLOSE_TIME,
+        "prev_close_ts": int(session_close(prev).timestamp()),
+    }
+
+
 def session_open(day: date) -> datetime:
     return datetime.combine(day, OPEN_TIME, tzinfo=ET)
 
