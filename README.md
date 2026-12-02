@@ -22,8 +22,8 @@
 19	MA	0.86%	  39	AMAT	0.41%
 20	ABBV	0.82%	40	NFLX	0.40%
 ]
-A live U.S. market overview for a trading desk: benchmark ETFs (SPY / QQQ / IWM
-for ES / NQ / RTY), a computed VIX and implied SPX, candlestick chart, NYSE /
+A live U.S. market overview for a trading desk: benchmark ETFs (SPY / QQQ / IWM / DIA
+for ES / NQ / RTY / YM), a computed VIX and implied SPX, candlestick chart, NYSE /
 Nasdaq market internals, a weight-ordered sector heatmap and the U.S. economic calendar.
 Built to run unattended and to be shared by many traders at once.
 
@@ -32,7 +32,7 @@ refreshed automatically:
 
 | Item | Source | Refresh |
 |---|---|---|
-| SPY, QQQ, IWM, sector ETFs | Databento `EQUS.MINI` live `ohlcv-1s` | every second |
+| SPY, QQQ, IWM, DIA, sector ETFs | Databento `EQUS.MINI` live `ohlcv-1s` | every second |
 | Prior close / high / low (official, regular hours) | Databento `EQUS.SUMMARY` `ohlcv-1d` | daily |
 | VIX (Cboe methodology) | Databento `OPRA.PILLAR` SPX/SPXW options | every second |
 | SPX (implied, put-call parity on the nearest expiry) | Databento `OPRA.PILLAR` | every second |
@@ -139,7 +139,7 @@ Databento gateway ─► receiver (callback, O(1)) ─► queue ─► worker (b
 | Header | LIVE / SYNCING / DELAYED, age of the last trade, ET clock, **Mini view** button: a small always-on-top window (Document Picture-in-Picture on Chrome / Edge, pop-up elsewhere) with SPX sentiment, TICK NYSE / Nasdaq, VIX and implied SPX plus plain-English hints; it reuses the main page's data |
 | Market clock | Countdown to the opening bell (live MM:SS in the final hour) and to the close (power hour, closing cross); session phase and progress with opening-range / power-hour / MOC markers; holidays and early closes from the server; alerts at 60 · 15 · 5 · 1 min, opening / closing bell, opening-range end and MOC imbalances, with optional sound (🔔, remembered per browser) |
 | Sentiment (top right) | Overall SPX sentiment score with gauge, 5-minute change, coverage; hover for the component breakdown |
-| Cards | SPX (implied), SPY·ES, QQQ·NQ, IWM·RTY, VIX (computed), TICK NYSE | Nasdaq (session high/low), next U.S. release with countdown |
+| Cards | SPX (implied), SPY·ES, QQQ·NQ, IWM·RTY, DIA·YM, VIX (computed), TICK NYSE | Nasdaq (session high/low), next U.S. release with countdown |
 | Chart | Candles 1m / 5m / 15m / 1h (aligned to 09:30), volume, VWAP, opening range, prior high / low / close, crosshair |
 | Market internals | NYSE / Nasdaq toggle: net advance–decline, up / down volume share (both values, the leading side boxed; chart of the net share = up % − down % in 5-minute columns from 0 like ADD / TICK: green above when buyers hold more volume, pink below when sellers do; 30-minute momentum), TICK (value, 5-minute columns from 09:30 (bar close; hover for its high/low), 5-min average, high/low) |
 | Heatmap | 11 sectors by actual S&P 500 weight: from open, gap, from prev close, vs SPY, contribution (bps) |

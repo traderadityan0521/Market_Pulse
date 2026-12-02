@@ -1,9 +1,9 @@
-"""Price-feed universe: benchmark ETFs (SPY / QQQ / IWM) + the 11 sector ETFs.
+"""Price-feed universe: benchmark ETFs (SPY / QQQ / IWM / DIA) + the 11 sector ETFs.
 
 Market breadth (TICK, advance/decline, up-volume) is no longer measured on a
 stock basket: it is computed from every NYSE- and Nasdaq-listed issue by
 ``backend/internals.py`` on its own live session, so this universe stays
-fixed and small (14 symbols).
+fixed and small (15 symbols).
 """
 
 from __future__ import annotations

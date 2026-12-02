@@ -33,7 +33,8 @@ button[aria-pressed=true]{background:#1f3d33;color:#c4fff0;border-color:#3f8a76}
 .controls .sep{width:1px;height:18px;background:var(--line);margin:0 4px}
 .controls .lbl{font-size:11px;color:var(--faint);margin-right:2px}
 
-.strip{display:grid;grid-template-columns:repeat(7,minmax(0,1fr));gap:10px;margin-bottom:10px}
+/* 8 cards: SPX · SPY · QQQ · IWM · DIA · VIX · TICK (NYSE | Nasdaq, wider) · next event */
+.strip{display:grid;grid-template-columns:repeat(6,minmax(0,1fr)) minmax(0,1.45fr) minmax(0,1fr);gap:10px;margin-bottom:10px}
 
 /* heading row + overall sentiment gauge (top right) */
 .overview-head{display:grid;grid-template-columns:minmax(0,1fr) minmax(250px,300px) minmax(280px,380px);gap:12px;align-items:stretch;margin-bottom:10px}
@@ -160,6 +161,8 @@ tr.top4-end td{border-bottom:1px solid #3f6b5a}
 .tags{display:flex;gap:14px;flex-wrap:wrap;margin-top:4px}
 .tags span{color:var(--faint);font-size:11.5px}
 footer{padding:10px 24px 20px;color:var(--faint);font-size:11.5px;border-top:1px solid var(--line)}
+/* 8 across: keep 4-digit index prices clear of the sparkline */
+@media(min-width:1401px){.strip .num{font-size:20px}.card canvas.spark{width:33%}}
 @media(max-width:1400px){.strip{grid-template-columns:repeat(4,minmax(0,1fr))}}
 @media(max-width:1200px){.grid{grid-template-columns:1fr}.overview-head{grid-template-columns:1fr 1fr}.overview-head>div:first-child{grid-column:1/-1}}
 @media(max-width:900px){.strip{grid-template-columns:repeat(3,minmax(0,1fr))}.overview-head{grid-template-columns:1fr}}

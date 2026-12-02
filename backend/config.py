@@ -9,11 +9,11 @@ nothing market-related is hard-coded:
 * risk-free rate: U.S. Treasury curve, daily; data cost: Databento price list;
 * market holidays / early closes: NYSE rules (``clock.py``).
 
-What remains here are product definitions (which ETFs stand for ES / NQ / RTY,
+What remains here are product definitions (which ETFs stand for ES / NQ / RTY / YM,
 the 11 sector SPDRs) and operating parameters, all overridable.
 
 Universe mapping (ETFs stand in for the index futures):
-    ES  -> SPY      NQ  -> QQQ      RTY -> IWM
+    ES  -> SPY      NQ  -> QQQ      RTY -> IWM      YM  -> DIA
 """
 
 from __future__ import annotations
@@ -140,6 +140,7 @@ BENCHMARKS: tuple[tuple[str, str, str], ...] = (
     ("SPY", "SPY", "ES"),
     ("QQQ", "QQQ", "NQ"),
     ("IWM", "IWM", "RTY"),
+    ("DIA", "DIA", "YM"),    # Dow Jones Industrial Average
 )
 
 # 11 SPDR sector ETFs used for the sector heatmap.

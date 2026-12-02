@@ -13,7 +13,7 @@ const COLORS = {
 };
 const TF = { '1m': 60, '5m': 300, '15m': 900, '1h': 3600 };
 const CARDS = [
-  ['SPX', 'SPX CASH'], ['SPY', 'SPY · ES'], ['QQQ', 'QQQ · NQ'], ['IWM', 'IWM · RTY'], ['VIX', 'VIX'],
+  ['SPX', 'SPX CASH'], ['SPY', 'SPY · ES'], ['QQQ', 'QQQ · NQ'], ['IWM', 'IWM · RTY'], ['DIA', 'DIA · YM'], ['VIX', 'VIX'],
 ];
 const SECTOR_METRICS = {
   open: { key: 'from_open_pct', label: 'From open' },
@@ -159,7 +159,7 @@ function buildShell() {
       <section class="panel" aria-label="Cash-session candlestick chart">
         <div class="top"><h2 id="chart-title">SPY · cash session</h2>
           <div class="controls">
-            ${['SPY', 'QQQ', 'IWM'].map((k) => btn('instrument', k, k, state.instrument === k)).join('')}
+            ${['SPY', 'QQQ', 'IWM', 'DIA'].map((k) => btn('instrument', k, k, state.instrument === k)).join('')}
             <span class="sep"></span>
             ${Object.keys(TF).map((k) => btn('tf', k, k, state.tf === k)).join('')}
           </div>
